@@ -7,6 +7,8 @@
 CURRENTDIR=$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )
 source "$CURRENTDIR/../_include/_functions.sh"
 source "$CURRENTDIR/../_config/_localconfig.sh"
+source "$CURRENTDIR/../_include/resolve-localconfig-paths.sh"
+source "$CURRENTDIR/../_include/instance-paths.sh"
 
 
 ###################################
@@ -14,9 +16,11 @@ source "$CURRENTDIR/../_config/_localconfig.sh"
 ###################################
 
 # The variables used in this script have to be unset here as the script is sourced and might have run before
-unset cluster version php database browser
+unset cluster version php database browser custom_root_prefix
 unset clustersstring versionsstring phpsstring databasesstring browsersstring
 unset versionname instancepath instancename port2 port3 port4 port5 webport vncport
+
+custom_root_prefix=""
 
 
 ###################################
@@ -52,6 +56,9 @@ Optional parameters:
   -s <$browsersstring>
      The browser which is to be used for selenium testing
      Defaults to: $browsers_default
+  -r <prefix>
+     Optional custom root prefix between wwwrootbase and versionname
+     (default: empty). Example: oer- yields .../moodle-docker-oer-stable405_core
 EOU
 }
 
@@ -64,7 +71,7 @@ fi
 
 # Process parameters
 OPTIND=1 # This is needed as the script is sourced
-while getopts 'hc:v:p:d:s:' OPTION; do
+while getopts 'hc:v:p:d:s:r:' OPTION; do
     case "$OPTION" in
         h)
             usage
@@ -110,6 +117,13 @@ while getopts 'hc:v:p:d:s:' OPTION; do
                 browser=$OPTARG
             fi
             ;;
+        r)
+            if ! instance_validate_custom_root_prefix "$OPTARG"; then
+                echo "Fehler: Ungültiger custom root prefix (keine Pfadtrenner)." >&2
+                return 1
+            fi
+            custom_root_prefix=$OPTARG
+            ;;
         :)
             usage
             return 1
@@ -139,12 +153,7 @@ if [[ -z "$version" ]]; then
     return 1
 fi
 
-# Handle specialties of the master branch
-if [[ "$version" == 'master' ]]; then
-    versionname=$version
-else
-    versionname=stable$version
-fi
+versionname=$(instance_versionname_from_version "$version")
 
 # If no PHP version was given, use the default
 if [[ -z "$php" ]]; then
@@ -166,8 +175,8 @@ fi
 ### compose data
 ###################################
 
-# Compose the instance path
-instancepath=${wwwrootbase}${versionname}_${cluster}
+# Compose the instance path: wwwrootbase + optional custom_root_prefix + versionname_cluster
+instancepath=$(instance_build_wwwroot_path "$wwwrootbase" "$custom_root_prefix" "$versionname" "$cluster")
 
 # Compose the instance name
 instancename=${instancenamebase}${versionname}_${cluster}_${database}_php${php//.}
@@ -210,6 +219,9 @@ cd $MOODLE_DOCKER_WWWROOT
 echo
 echo -e "Instance name:    \033[1m${instancename}\033[0m"
 echo -e "Instance path:    \033[1m${instancepath}\033[0m"
+if [[ -n "$custom_root_prefix" ]]; then
+    echo -e "Root prefix:      \033[1m${custom_root_prefix}\033[0m"
+fi
 echo -e "Cluster:          \033[1m${cluster}\033[0m"
 echo -e "Moodle Version:   \033[1m${version}\033[0m"
 echo -e "PHP Version:      \033[1m${php}\033[0m"

@@ -24,7 +24,7 @@ clusters=(core plugins)
 
 # Versions:
 # The moodle versions which should be supported for on-demand usage
-versions=(main 401 402 403 404 405)
+versions=(main 401 402 403 404 405 501 502)
 
 
 ###################################
@@ -37,7 +37,7 @@ phps=(7.4 8.0 8.1 8.2 8.3)
 
 # Default PHP version:
 # The PHP version which is used if the parameter is not given when the script is run
-phps_default='8.2'
+phps_default='8.3'
 
 
 ###################################
@@ -103,4 +103,6 @@ vncportbase='5'
 # DB port base:
 # The first digit of the port which the DB container should bind its port to
 dbportbase='4'
+
+# pathtobin and wwwrootbase may be relative to this tool (see _include/resolve-localconfig-paths.sh).
 
