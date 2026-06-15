@@ -1,0 +1,97 @@
+# bash completion for moodle-docker-control
+# CONTROL_DIR is substituted during first-run setup.
+#
+# Commands (object-action):
+#   root-list, root-create, container-list, container-start, container-exec,
+#   status, config
+
+_moodle_docker_control_load_config() {
+    local control_dir='__MDC_CONTROL_DIR__'
+
+    clusters=()
+    versions=()
+
+    if [[ -f "${control_dir}/_config/_localconfig.sh" ]]; then
+        # shellcheck disable=SC1090
+        source "${control_dir}/_config/_localconfig.sh" 2>/dev/null || true
+    fi
+}
+
+_moodle_docker_control_has_command() {
+    local cmd="$1"
+    local word
+
+    for word in "${COMP_WORDS[@]:1:${COMP_CWORD}}"; do
+        [[ "$word" == "$cmd" ]] && return 0
+    done
+    return 1
+}
+
+_moodle_docker_control() {
+    local cur prev
+    local -a commands root_create_opts container_list_opts
+
+    if declare -F _init_completion &>/dev/null; then
+        _init_completion -n : || return
+    else
+        cur="${COMP_WORDS[COMP_CWORD]}"
+        prev="${COMP_WORDS[COMP_CWORD-1]}"
+    fi
+
+    commands=(
+        root-list root-create
+        container-list container-start container-exec
+        status config
+        --help -h
+    )
+    root_create_opts=(-c -v -r -g)
+    container_list_opts=(-v --verbose)
+
+    if _moodle_docker_control_has_command root-create; then
+        case "$prev" in
+            -c)
+                _moodle_docker_control_load_config
+                COMPREPLY=($(compgen -W "${clusters[*]}" -- "$cur"))
+                return
+                ;;
+            -v)
+                _moodle_docker_control_load_config
+                COMPREPLY=($(compgen -W "${versions[*]}" -- "$cur"))
+                return
+                ;;
+            -r|-g)
+                return
+                ;;
+            root-create)
+                COMPREPLY=($(compgen -W "${root_create_opts[*]}" -- "$cur"))
+                return
+                ;;
+        esac
+        if [[ "$cur" == -* ]]; then
+            COMPREPLY=($(compgen -W "${root_create_opts[*]}" -- "$cur"))
+        fi
+        return
+    fi
+
+    if _moodle_docker_control_has_command container-list; then
+        case "$prev" in
+            container-list)
+                COMPREPLY=($(compgen -W "${container_list_opts[*]}" -- "$cur"))
+                return
+                ;;
+        esac
+        if [[ "$cur" == -* ]]; then
+            COMPREPLY=($(compgen -W "${container_list_opts[*]}" -- "$cur"))
+        fi
+        return
+    fi
+
+    if [[ "$cur" == -* ]]; then
+        COMPREPLY=($(compgen -W '--help -h' -- "$cur"))
+        return
+    fi
+
+    COMPREPLY=($(compgen -W "${commands[*]}" -- "$cur"))
+}
+
+complete -F _moodle_docker_control moodle-docker-control moodle-docker-interactive.sh

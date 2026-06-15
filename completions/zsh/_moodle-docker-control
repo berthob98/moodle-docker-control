@@ -1,0 +1,54 @@
+#compdef moodle-docker-control moodle-docker-interactive.sh
+# zsh completion for moodle-docker-control
+# CONTROL_DIR is substituted during first-run setup.
+#
+# Commands (object-action):
+#   root-list, root-create, container-list, container-start, container-exec,
+#   status, config
+
+local control_dir='__MDC_CONTROL_DIR__'
+local -a clusters versions
+
+if [[ -f "${control_dir}/_config/_localconfig.sh" ]]; then
+  source "${control_dir}/_config/_localconfig.sh"
+fi
+
+local -a commands
+commands=(
+  'root-list:List Moodle instance directories under wwwrootbase'
+  'root-create:Clone Moodle into a new instance directory'
+  'container-list:List Docker containers per instance'
+  'container-start:Choose a wwwroot and start containers'
+  'container-exec:Choose a running instance and run a container action'
+  'status:Show wwwroots (root-list) and containers (container-list)'
+  'config:Edit config, install PATH wrapper, or install completions'
+)
+
+_arguments -C \
+  '(-h --help)'{-h,--help}'[Show help]' \
+  '1:command:->command' \
+  '*:: :->args'
+
+case $state in
+  command)
+    _describe -t commands 'moodle-docker-control command' commands
+    ;;
+  args)
+    case $words[1] in
+      root-create)
+        _arguments \
+          '-c[Cluster name]:cluster:(${clusters})' \
+          '-v[Moodle version]:version:(${versions})' \
+          '-r[Custom root prefix]:prefix:' \
+          '-g[Git repository URL]:url:_urls'
+        ;;
+      container-list)
+        _arguments \
+          '(-v --verbose)'{-v,--verbose}'[List one row per container]'
+        ;;
+      root-list|container-start|container-exec|status|config)
+        _arguments
+        ;;
+    esac
+    ;;
+esac

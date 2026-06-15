@@ -209,7 +209,9 @@ export MOODLE_DOCKER_DB_PORT=$bindto:$dbport
 ### change directory
 ###################################
 
-cd $MOODLE_DOCKER_WWWROOT
+if [[ -d "$MOODLE_DOCKER_WWWROOT" ]]; then
+    cd "$MOODLE_DOCKER_WWWROOT" || return 1
+fi
 
 
 ###################################

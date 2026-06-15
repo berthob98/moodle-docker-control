@@ -105,7 +105,7 @@ ensure_wwwroots_exist_or_continue() {
     echo "Instanz-Verzeichnis (wwwrootbase): ${sites_dir}/"
     echo
     echo "Legen Sie zuerst mindestens eine Instanz an mit:"
-    echo "  ${SCRIPT_NAME:-moodle-docker-interactive.sh} --create_root"
+    echo "  ${SCRIPT_NAME:-moodle-docker-interactive.sh} root-create"
     echo
     read -r -p "Trotzdem fortfahren? (j/n): " continue_without_wwwroots
     if [[ ! "$continue_without_wwwroots" =~ ^[jJyY]$ ]]; then
@@ -116,14 +116,13 @@ ensure_wwwroots_exist_or_continue() {
     return 0
 }
 
-# After list_moodle_instances / instance_collect_wwwroots: prompt for a DIRNAME and set
-# version, cluster, and custom_root_prefix from the directory name.
+# After instance_collect_wwwroots: show a table and let the user pick by number.
 prompt_select_wwwroot_dirname() {
-    local input dir dirname_part prefix suffix
+    local dir dirname_part prefix suffix choice
 
     if [[ ${#INSTANCE_WWWROOT_DIRS[@]} -eq 0 ]]; then
         print_error "Keine Moodle-Instanzen (wwwroots) gefunden."
-        echo "Legen Sie zuerst eine Instanz an mit: ${SCRIPT_NAME:-moodle-docker-interactive.sh} --create_root"
+        echo "Legen Sie zuerst eine Instanz an mit: ${SCRIPT_NAME:-moodle-docker-interactive.sh} root-create"
         exit 1
     fi
 
@@ -133,43 +132,39 @@ prompt_select_wwwroot_dirname() {
     fi
 
     echo
+    print_info "WWW root auswählen"
+    print_wwwroot_selection_table
+
     while true; do
-        read -r -p "DIRNAME der Instanz eingeben: " input
-        if [[ -z "$input" ]]; then
-            print_error "DIRNAME ist erforderlich"
+        read -r -p "Nummer auswählen: " choice
+        if [[ -z "$choice" ]]; then
+            print_error "Nummer ist erforderlich"
+            continue
+        fi
+        if [[ ! "$choice" =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#INSTANCE_WWWROOT_DIRS[@]} )); then
+            print_error "Ungültige Auswahl: $choice"
             continue
         fi
 
-        for dir in "${INSTANCE_WWWROOT_DIRS[@]}"; do
-            dirname_part=$(basename "$dir")
-            if [[ "$dirname_part" != "$input" ]]; then
-                continue
-            fi
+        dir="${INSTANCE_WWWROOT_DIRS[$((choice - 1))]}"
+        dirname_part=$(basename "$dir")
+        suffix="${dirname_part#"$prefix"}"
+        if ! instance_parse_dir_suffix "$suffix"; then
+            print_error "DIRNAME konnte nicht ausgewertet werden: $dirname_part"
+            exit 1
+        fi
 
-            suffix="${dirname_part#"$prefix"}"
-            if ! instance_parse_dir_suffix "$suffix"; then
-                print_error "DIRNAME konnte nicht ausgewertet werden: $input"
-                exit 1
-            fi
-
-            custom_root_prefix="$INSTANCE_PARSED_CUSTOM_ROOT_PREFIX"
-            version="$INSTANCE_PARSED_VERSION"
-            cluster="$INSTANCE_PARSED_CLUSTER"
-            selected_wwwroot_dirname="$dirname_part"
-            return 0
-        done
-
-        print_error "Unbekannter DIRNAME: $input"
-        echo "Verfügbare DIRNAMEs:"
-        for dir in "${INSTANCE_WWWROOT_DIRS[@]}"; do
-            echo "  $(basename "$dir")"
-        done
-        echo
+        custom_root_prefix="$INSTANCE_PARSED_CUSTOM_ROOT_PREFIX"
+        version="$INSTANCE_PARSED_VERSION"
+        cluster="$INSTANCE_PARSED_CLUSTER"
+        selected_wwwroot_dirname="$dirname_part"
+        return 0
     done
 }
 
 source_moodle_docker_env() {
     local root_prefix_args=()
+    local browser_val="${browser:-$browsers_default}"
 
     cd "$CONTROLDIR" || exit 1
 
@@ -178,11 +173,145 @@ source_moodle_docker_env() {
     fi
 
     # shellcheck disable=SC1091
-    if ! source "$CONTROLDIR/bin/moodle-docker-env.sh" -c "$cluster" -v "$version" -p "$php" -d "$database" -s "$browser" "${root_prefix_args[@]}"; then
+    if ! source "$CONTROLDIR/bin/moodle-docker-env.sh" -c "$cluster" -v "$version" -p "$php" -d "$database" -s "$browser_val" "${root_prefix_args[@]}"; then
         return 1
     fi
     webserver_url="http://${bindto}:${webport}/"
     return 0
+}
+
+# Re-export compose env and verify wwwroot before docker compose / init (do_env may be false).
+interactive_ensure_compose_environment() {
+    if [[ -z "${version:-}" || -z "${cluster:-}" ]]; then
+        print_error "Instanz-Konfiguration unvollständig (version/cluster fehlt)."
+        exit 1
+    fi
+
+    if ! source_moodle_docker_env; then
+        print_error "Fehler beim Setzen der Umgebungsvariablen"
+        exit 1
+    fi
+
+    if [[ -z "${MOODLE_DOCKER_WWWROOT:-}" ]]; then
+        print_error "MOODLE_DOCKER_WWWROOT ist nicht gesetzt."
+        exit 1
+    fi
+
+    if [[ ! -d "$MOODLE_DOCKER_WWWROOT" ]]; then
+        print_error "WWW root Verzeichnis fehlt: $MOODLE_DOCKER_WWWROOT"
+        echo "  Prüfen Sie wwwrootbase in _config/_localconfig.sh oder legen Sie die Instanz mit root-create an." >&2
+        exit 1
+    fi
+
+    return 0
+}
+
+# Read one environment variable from the running webserver container.
+_instance_webserver_env() {
+    local var="$1"
+    local webserver
+
+    webserver=$(instance_container_name webserver)
+    docker exec "$webserver" printenv "$var" 2>/dev/null
+}
+
+# Print a copy-paste shell command to connect to the instance database.
+interactive_print_db_connect_command() {
+    local webserver dbtype dbuser dbpass dbname db_host db_port password_q cmd
+
+    interactive_ensure_compose_environment
+
+    webserver=$(instance_container_name webserver)
+    docker_refresh_name_caches
+    if ! container_in_list "$webserver" "${DOCKER_RUNNING_NAMES[@]}"; then
+        print_error "Webserver-Container läuft nicht: $webserver"
+        return 1
+    fi
+
+    dbtype=$(_instance_webserver_env MOODLE_DOCKER_DBTYPE)
+    dbuser=$(_instance_webserver_env MOODLE_DOCKER_DBUSER)
+    dbpass=$(_instance_webserver_env MOODLE_DOCKER_DBPASS)
+    dbname=$(_instance_webserver_env MOODLE_DOCKER_DBNAME)
+
+    if [[ -z "$dbtype" || -z "$dbuser" || -z "$dbpass" || -z "$dbname" ]]; then
+        print_error "Datenbank-Konfiguration im Webserver-Container nicht vollständig."
+        return 1
+    fi
+
+    if [[ -z "${MOODLE_DOCKER_DB_PORT:-}" ]]; then
+        print_error "MOODLE_DOCKER_DB_PORT ist nicht gesetzt."
+        return 1
+    fi
+
+    db_host="${MOODLE_DOCKER_DB_PORT%:*}"
+    db_port="${MOODLE_DOCKER_DB_PORT#*:}"
+    password_q=$(printf '%q' "$dbpass")
+
+    case "$dbtype" in
+        pgsql)
+            cmd="PGPASSWORD=${password_q} psql -h ${db_host} -p ${db_port} -U ${dbuser} -d ${dbname}"
+            ;;
+        mysql|mariadb)
+            cmd="mysql -h ${db_host} -P ${db_port} -u ${dbuser} -p${password_q} ${dbname}"
+            ;;
+        *)
+            print_error "Kein Verbindungsbefehl für DB-Typ: ${dbtype}"
+            echo "  Host: ${db_host}:${db_port}"
+            echo "  User: ${dbuser}"
+            echo "  DB:   ${dbname}"
+            return 1
+            ;;
+    esac
+
+    echo
+    print_info "Datenbankverbindung (${dbtype})"
+    echo "  Host: ${db_host}:${db_port}"
+    echo "  User: ${dbuser}"
+    echo "  DB:   ${dbname}"
+    echo
+    print_info "Befehl zum Kopieren:"
+    echo "$cmd"
+    return 0
+}
+
+# Run Behat tests in the webserver container with the given tags (BEHAT_TAGS).
+interactive_run_behat_tests() {
+    local webserver public_prefix behat_script exec_args tags
+
+    interactive_ensure_compose_environment
+
+    tags="${BEHAT_TAGS:-}"
+    if [[ -z "$tags" ]]; then
+        print_error "Behat-Tags fehlen."
+        return 1
+    fi
+
+    webserver=$(instance_container_name webserver)
+    docker_refresh_name_caches
+    if ! container_in_list "$webserver" "${DOCKER_RUNNING_NAMES[@]}"; then
+        print_error "Webserver-Container läuft nicht: $webserver"
+        return 1
+    fi
+
+    detect_moodle_public_prefix
+    public_prefix="${PUBLICPREFIX:-}"
+    behat_script="${public_prefix}admin/tool/behat/cli/run.php"
+
+    echo
+    print_info "Behat-Tests ausführen"
+    echo "  Container: $webserver"
+    echo "  Tags:      $tags"
+    echo
+    print_info "Befehl:"
+    echo "docker exec -it $webserver php $behat_script --tags=${tags}"
+    echo
+
+    exec_args=(-i)
+    if [[ -t 0 && -t 1 ]]; then
+        exec_args=(-it)
+    fi
+
+    docker exec "${exec_args[@]}" "$webserver" php "$behat_script" --tags="$tags"
 }
 
 # Verbose callbacks for for_each_instance_container (service, container_name, [reason]).

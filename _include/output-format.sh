@@ -56,6 +56,21 @@ print_muted() {
     echo
 }
 
+# Instance summary: running/total; green when all up, yellow when partially up.
+format_running_count() {
+    local running="$1"
+    local total="$2"
+    local text="${running}/${total}"
+
+    if [[ "$running" -eq "$total" && "$total" -gt 0 ]]; then
+        _ui_wrap "1;32" "$text"
+    elif [[ "$running" -gt 0 ]]; then
+        _ui_wrap "33" "$text"
+    else
+        printf '%s' "$text"
+    fi
+}
+
 # Docker STATUS column: running vs stopped vs other.
 format_docker_status() {
     local status="$1"

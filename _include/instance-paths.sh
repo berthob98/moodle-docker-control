@@ -190,7 +190,7 @@ instance_collect_wwwroots() {
     return 0
 }
 
-# Value for the PREFIX column in --list_root.
+# Value for the PREFIX column in root-list.
 instance_list_prefix_display() {
     local custom_root_prefix="$1"
 
@@ -231,6 +231,92 @@ instance_git_org_from_url() {
     fi
 
     printf '%s' "$org"
+    return 0
+}
+
+# Parse compose instance name into version, cluster, database, php, and optional custom_root_prefix.
+instance_parse_instancename() {
+    local name="$1"
+    local body remainder php_compact p db
+
+    custom_root_prefix=""
+    version=""
+    cluster=""
+    database=""
+    php=""
+
+    if [[ -z "${instancenamebase:-}" ]] || [[ "$name" != "${instancenamebase}"* ]]; then
+        return 1
+    fi
+
+    body="${name#"${instancenamebase}"}"
+    if [[ ! "$body" =~ ^(.+)_php([0-9]+)$ ]]; then
+        return 1
+    fi
+
+    remainder="${BASH_REMATCH[1]}"
+    php_compact="${BASH_REMATCH[2]}"
+
+    for p in "${phps[@]}"; do
+        if [[ "${p//.}" == "$php_compact" ]]; then
+            php="$p"
+            break
+        fi
+    done
+    [[ -n "$php" ]] || return 1
+
+    for db in "${databases[@]}"; do
+        if [[ "$remainder" == *_"$db" ]]; then
+            database="$db"
+            remainder="${remainder%_"$db"}"
+            break
+        fi
+    done
+    [[ -n "$database" ]] || return 1
+
+    if ! instance_parse_dir_suffix "$remainder"; then
+        return 1
+    fi
+
+    custom_root_prefix="$INSTANCE_PARSED_CUSTOM_ROOT_PREFIX"
+    version="$INSTANCE_PARSED_VERSION"
+    cluster="$INSTANCE_PARSED_CLUSTER"
+    return 0
+}
+
+# Sets version, cluster, database, php, and custom_root_prefix for a compose instance name.
+instance_resolve_session_from_instancename() {
+    local target_instancename="$1"
+    local dir dirname_part prefix suffix
+
+    if ! instance_parse_instancename "$target_instancename"; then
+        return 1
+    fi
+
+    if [[ -n "$custom_root_prefix" ]]; then
+        return 0
+    fi
+
+    if ! instance_collect_wwwroots; then
+        return 0
+    fi
+
+    if ! prefix=$(instance_wwwroot_dir_prefix); then
+        return 0
+    fi
+
+    for dir in "${INSTANCE_WWWROOT_DIRS[@]}"; do
+        dirname_part=$(basename "$dir")
+        suffix="${dirname_part#"$prefix"}"
+        if ! instance_parse_dir_suffix "$suffix"; then
+            continue
+        fi
+        if [[ "$INSTANCE_PARSED_VERSION" == "$version" && "$INSTANCE_PARSED_CLUSTER" == "$cluster" ]]; then
+            custom_root_prefix="$INSTANCE_PARSED_CUSTOM_ROOT_PREFIX"
+            return 0
+        fi
+    done
+
     return 0
 }
 

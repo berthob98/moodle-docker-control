@@ -56,7 +56,9 @@ interactive_step_start_docker() {
         return 0
     fi
 
-    if [[ "$container_mode" =~ ^[jJ]$ ]]; then
+    interactive_ensure_compose_environment
+
+    if [[ "$docker_start_join" == true ]]; then
         interactive_start_docker_join_mode "$total_services"
     else
         interactive_start_docker_full_mode
@@ -110,11 +112,7 @@ interactive_start_docker_join_mode() {
 }
 
 interactive_start_docker_full_mode() {
-    if [[ "$container_mode" =~ ^[rR]$ ]]; then
-        print_header "Schritt 2: Docker Container neu aufbauen"
-    else
-        print_header "Schritt 2: Docker Container starten"
-    fi
+    print_header "Schritt 2: Docker Container starten/erstellen"
 
     if [[ ! -d "$MOODLE_DOCKER_DIR" ]]; then
         print_error "Moodle-Docker Verzeichnis nicht gefunden: $MOODLE_DOCKER_DIR"
@@ -138,6 +136,8 @@ interactive_step_wait_for_db() {
         return 0
     fi
 
+    interactive_ensure_compose_environment
+
     print_header "Schritt 3: Auf Datenbank warten"
 
     wait_for_db_script="$MOODLE_DOCKER_DIR/bin/moodle-docker-wait-for-db"
@@ -157,30 +157,63 @@ interactive_step_wait_for_db() {
     fi
 }
 
+interactive_step_build_init_flags() {
+    local -n _out_flags=$1
+    local include_manual="${2:-false}"
+
+    _out_flags=()
+    [[ "$include_manual" == true ]] && _out_flags+=(-m)
+    [[ "$do_init_data" == true ]] && _out_flags+=(-e)
+    [[ "$do_init_behat" == true ]] && _out_flags+=(-b)
+    [[ "$do_init_phpunit" == true ]] && _out_flags+=(-u)
+}
+
+interactive_step_run_init() {
+    local -a init_flags=("$@")
+    local label="${INIT_STEP_LABEL:-Moodle initialisieren}"
+
+    if [[ ${#init_flags[@]} -eq 0 ]]; then
+        return 0
+    fi
+
+    print_header "$label"
+    cd "$CONTROLDIR" || exit 1
+
+    if ./bin/moodle-docker-init.sh "${init_flags[@]}"; then
+        [[ "$do_init" == true ]] && print_success "Moodle Datenbank initialisiert"
+        [[ "$do_init_data" == true ]] && print_success "Beispielkurse und Testnutzer initialisiert"
+        [[ "$do_init_behat" == true ]] && print_success "Behat Testing Environment initialisiert"
+        [[ "$do_init_phpunit" == true ]] && print_success "PHPUnit Testing Environment initialisiert"
+    else
+        print_error "Fehler bei der Initialisierung"
+        exit 1
+    fi
+}
+
 interactive_step_init_moodle() {
-    local init_flags=(-m)
+    local -a init_flags=()
 
     if [[ "$do_init" != "true" ]]; then
         return 0
     fi
 
-    print_header "Schritt 4: Moodle Datenbank initialisieren"
+    interactive_ensure_compose_environment
+    interactive_step_build_init_flags init_flags true
+    INIT_STEP_LABEL="Schritt 4: Moodle Datenbank initialisieren"
+    interactive_step_run_init "${init_flags[@]}"
+}
 
-    cd "$CONTROLDIR"
+interactive_step_init_extras_only() {
+    local -a init_flags=()
 
-    if [[ "$do_init_behat" == "true" ]]; then
-        init_flags+=(-b)
+    if [[ "$do_init_extras_only" != "true" ]]; then
+        return 0
     fi
 
-    if ./bin/moodle-docker-init.sh "${init_flags[@]}"; then
-        print_success "Moodle Datenbank initialisiert"
-        if [[ "$do_init_behat" == "true" ]]; then
-            print_success "Behat Testing Environment initialisiert"
-        fi
-    else
-        print_error "Fehler beim Initialisieren der Moodle Datenbank"
-        exit 1
-    fi
+    interactive_ensure_compose_environment
+    interactive_step_build_init_flags init_flags false
+    INIT_STEP_LABEL="Zusatz-Initialisierung"
+    interactive_step_run_init "${init_flags[@]}"
 }
 
 interactive_execute_setup_steps() {
@@ -194,10 +227,14 @@ interactive_execute_setup_steps() {
 interactive_print_final_summary() {
     local total_count=${#MOODLE_DOCKER_SERVICES[@]}
 
+    if [[ "${INTERACTIVE_ACTION:-}" == "db_connect" || "${INTERACTIVE_ACTION:-}" == "behat_run" ]]; then
+        return 0
+    fi
+
     if [[ "$exit_only" == "true" ]]; then
         print_header "Abgebrochen"
-    elif [[ "$skip_setup" == "true" ]]; then
-        print_header "Container laufen bereits"
+    elif [[ "$skip_setup" == "true" && "$do_docker_start" != true ]]; then
+        print_header "Fertig"
     else
         print_header "Setup abgeschlossen!"
     fi
@@ -214,10 +251,20 @@ interactive_print_final_summary() {
     echo "PHP Version:      $php"
     echo "Database:         $database"
     echo "Selenium browser: $browser"
-    if [[ "$do_init_behat" == "true" ]]; then
+    if [[ "${do_init_data:-false}" == "true" ]]; then
+        echo "Example data:     Yes"
+    else
+        echo "Example data:     No"
+    fi
+    if [[ "${do_init_behat:-false}" == "true" ]]; then
         echo "Behat initialized: Yes"
     else
         echo "Behat initialized: No"
+    fi
+    if [[ "${do_init_phpunit:-false}" == "true" ]]; then
+        echo "PHPUnit initialized: Yes"
+    else
+        echo "PHPUnit initialized: No"
     fi
     echo
     print_info "=== URLs und Ports ==="
@@ -227,7 +274,7 @@ interactive_print_final_summary() {
     echo
 
     print_info "=== Container Status ==="
-    if [[ "$container_mode" =~ ^[jJ]$ ]] || [[ "$skip_setup" == "true" ]] || [[ "$exit_only" == "true" ]]; then
+    if [[ "$docker_start_join" == true ]] || [[ "$skip_setup" == "true" ]] || [[ "$exit_only" == "true" ]]; then
         count_running_instance_containers
 
         if [[ $running_count -eq $total_count ]]; then
@@ -256,8 +303,8 @@ interactive_print_final_summary() {
     echo
     if [[ "$exit_only" == "true" ]]; then
         print_success "Script beendet."
-    elif [[ "$skip_setup" == "true" ]]; then
-        print_success "Keine Änderungen vorgenommen."
+    elif [[ "$skip_setup" == "true" && "$do_docker_start" != true ]]; then
+        print_success "Fertig."
     else
         print_success "Setup erfolgreich abgeschlossen!"
     fi

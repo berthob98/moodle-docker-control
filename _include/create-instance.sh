@@ -11,7 +11,7 @@ MOODLE_GIT_REPO_DEFAULT="${MOODLE_GIT_REPO:-https://github.com/moodle/moodle.git
 
 create_instance_usage() {
     cat <<EOF
-Usage: ${SCRIPT_NAME} --create_root [-c <cluster>] [-v <version>] [-r <prefix>] [-g <git-url>]
+Usage: ${SCRIPT_NAME} root-create [-c <cluster>] [-v <version>] [-r <prefix>] [-g <git-url>]
 
 Create a new Moodle instance directory under wwwrootbase:
   1. Clone Moodle from a git repository (default: ${MOODLE_GIT_REPO_DEFAULT})
@@ -19,7 +19,7 @@ Create a new Moodle instance directory under wwwrootbase:
 
 Path layout: {wwwrootbase}{custom_root_prefix}{versionname}_{cluster}
 
-Options (with --create_root, all optional — missing values are asked interactively):
+Options (with root-create, all optional — missing values are asked interactively):
   -g <git-url>   Git repository URL (default: upstream moodle/moodle)
   -c <cluster>   Instance cluster (configured in _config/_localconfig.sh)
   -v <version>   Moodle version (e.g. 405, main, master)

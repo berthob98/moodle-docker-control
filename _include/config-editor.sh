@@ -211,3 +211,39 @@ config_editor_interactive() {
 
     return 0
 }
+
+# Top-level config command: edit values, PATH install, or completion install.
+config_command_interactive() {
+    local choice
+
+    while true; do
+        echo
+        print_section_title "Konfiguration"
+        echo "  (e) Konfigurationswerte ändern"
+        echo "  (p) Befehl auf PATH installieren"
+        echo "  (c) Tab-Vervollständigung installieren"
+        echo "  (q) Beenden"
+        read -r -p "Auswahl: " choice
+
+        case "$choice" in
+            e|E)
+                config_editor_interactive || return 1
+                ;;
+            p|P)
+                _setup_run_path_install "$CONTROLDIR" || return 1
+                ;;
+            c|C)
+                _setup_run_completion_install "$CONTROLDIR" || return 1
+                ;;
+            q|Q|"")
+                echo "Konfiguration beendet."
+                break
+                ;;
+            *)
+                print_error "Ungültige Auswahl: $choice"
+                ;;
+        esac
+    done
+
+    return 0
+}
