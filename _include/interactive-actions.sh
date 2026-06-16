@@ -243,31 +243,29 @@ interactive_pick_action() {
                     *) print_error "Ungültige Auswahl: $choice"; return 1 ;;
                 esac
             else
-                echo "  (f) Container erstellen und Moodle vollständig initialisieren (empfohlen)"
-                echo "  (s) Nur Container starten"
-                echo "  (q) Beenden"
+                echo "  (f) Container starten und Datenbank initialisieren [empfohlen]"
+                echo "  (s) Container starten (Datenbank manuell initialisieren)"
+                echo "  (c) Abbrechen"
                 read -r -p "Auswahl [Standard: f]: " choice
                 [[ -z "$choice" ]] && choice=f
                 case "$choice" in
-                    f|F|j|J) INTERACTIVE_ACTION=full_setup ;;
+                    f|F) INTERACTIVE_ACTION=full_setup ;;
                     s|S) INTERACTIVE_ACTION=start ;;
-                    q|Q|c|C) INTERACTIVE_ACTION=quit ;;
+                    c|C|q|Q) INTERACTIVE_ACTION=quit ;;
                     *) print_error "Ungültige Auswahl: $choice"; return 1 ;;
                 esac
             fi
             ;;
         stopped|partial|partial_running)
-            echo "  (s) Container starten (empfohlen)"
-            echo "  (f) Container starten und Initialisierung erneut ausführen"
-            echo "  (r) Container entfernen und Stack neu aufbauen"
-            echo "  (q) Beenden"
+            echo "  (s) Container neu starten [empfohlen]"
+            echo "  (r) Container entfernen und neu aufbauen"
+            echo "  (c) Abbrechen"
             read -r -p "Auswahl [Standard: s]: " choice
             [[ -z "$choice" ]] && choice=s
             case "$choice" in
-                s|S|j|J) INTERACTIVE_ACTION=start ;;
-                f|F|n|N) INTERACTIVE_ACTION=full_setup ;;
+                s|S) INTERACTIVE_ACTION=start ;;
                 r|R) INTERACTIVE_ACTION=rebuild ;;
-                q|Q|c|C) INTERACTIVE_ACTION=quit ;;
+                c|C|q|Q) INTERACTIVE_ACTION=quit ;;
                 *) print_error "Ungültige Auswahl: $choice"; return 1 ;;
             esac
             ;;
